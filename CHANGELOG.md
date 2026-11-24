@@ -1,3 +1,10 @@
+## 4.1.1
+#### Push WebView opens immediately on click
+- Clicking a push of type `inapp` now opens the WebView right away. Before, the SDK waited for the "notification opened" request (`POST v1/notification/`, no timeout) to finish before opening it, and a click that launched the app also waited a fixed 3 s. The request is now sent in the background; the same applies to the `deep` type, which also no longer waits for it.
+- On a cold start the WebView opens as soon as `navigatorKey` is attached to a navigator (waits up to 5 s, then gives up with a debug log). Apps whose splash replaces the route stack (`pushReplacement`/`pushAndRemoveUntil`) can delay it with the new optional `InngageWebViewProperties.coldStartDelay` (default: no delay).
+- The WebView now shows a loader while the page loads: a progress bar under the AppBar plus a centered spinner, in `InngageWebViewProperties.loaderColor`, or the host's `customLoading` when set. Both properties were previously accepted but ignored. The loader is also dismissed when the page fails to load.
+- The WebView controller is created once per page instead of on every rebuild, so the page is no longer reloaded when the route rebuilds.
+
 ## 4.1.0
 #### Subscription moved to the v4 API
 - The subscriber registration now posts to `POST /v4/subscription/` (fixed path, with the trailing slash the API requires). Events and push-notification callbacks keep using the `version` parameter of `InngageNetwork` (v1).
