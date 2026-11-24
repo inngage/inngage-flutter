@@ -1,9 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import '../inngage_plugin.dart';
+import 'inngage_webview_page.dart';
 
 class InngageNotification {
   static void openCommonNotification(
@@ -27,11 +28,12 @@ class InngageNotification {
 
     processUTMParameters(data);
 
-    try {
-      await InngageSDK.registerNotification(
-          notId: notificationId!, appToken: appToken);
-    } catch (e) {
-      debugPrint(e.toString());
+    // Fire-and-forget: the open callback must not hold the deep link or the
+    // WebView back while the request is in flight.
+    if (notificationId != null) {
+      unawaited(InngageSDK.registerNotification(
+              notId: notificationId, appToken: appToken)
+          .catchError((Object e) => debugPrint(e.toString())));
     }
 
     final String type = data['type'] ?? '';
@@ -51,20 +53,12 @@ class InngageNotification {
 
         return;
       case 'inapp':
-        if (inBack) {
-          Future.delayed(const Duration(seconds: 3))
-              .then((value) => showCustomNotification(
-                    messageNotification: messageNotification,
-                    titleNotification: titleNotification,
-                    url: url,
-                  ));
-        } else {
-          showCustomNotification(
-            messageNotification: messageNotification,
-            titleNotification: titleNotification,
-            url: url,
-          );
-        }
+        showCustomNotification(
+          messageNotification: messageNotification,
+          titleNotification: titleNotification,
+          url: url,
+          coldStart: inBack,
+        );
 
         break;
     }
@@ -96,51 +90,35 @@ class InngageNotification {
     }
   }
 
+  /// Opens [url] in the SDK WebView as soon as the host navigator is ready.
+  /// [coldStart] is true when the click launched the app; it then also waits
+  /// [InngageWebViewProperties.coldStartDelay].
   static void showCustomNotification({
     required String? titleNotification,
     required String messageNotification,
     required String url,
+    bool coldStart = false,
   }) async {
-    final currentState = InngageProperties.navigatorKey.currentState;
-    if (currentState != null) {
-      currentState.push(
-        MaterialPageRoute(builder: (context) {
-          WebViewController controller = WebViewController()
-            ..setJavaScriptMode(
-                InngageProperties.inngageWebViewProperties.withJavascript
-                    ? JavaScriptMode.unrestricted
-                    : JavaScriptMode.disabled)
-            ..enableZoom(InngageProperties.inngageWebViewProperties.withZoom)
-            ..setNavigationDelegate(
-              NavigationDelegate(
-                onProgress: (int progress) {
-                  // Update loading bar.
-                },
-                onPageStarted: (String url) {},
-                onPageFinished: (String url) {},
-                onWebResourceError: (WebResourceError error) {},
-                onNavigationRequest: (NavigationRequest request) {
-                  return NavigationDecision.navigate;
-                },
-              ),
-            )
-            ..loadRequest(Uri.parse(url));
-
-          String baseUrl = getBaseUrl(url);
-
-          return Scaffold(
-              appBar: AppBar(
-                title: Text(
-                  baseUrl,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              body: WebViewWidget(
-                controller: controller,
-              ));
-        }),
-      );
+    final coldStartDelay =
+        InngageProperties.inngageWebViewProperties.coldStartDelay;
+    if (coldStart && coldStartDelay > Duration.zero) {
+      await Future<void>.delayed(coldStartDelay);
     }
+
+    final navigator = await waitForNavigator();
+    if (navigator == null) {
+      if (InngageProperties.getDebugMode()) {
+        debugPrint('Inngage: navigatorKey is not attached to a Navigator; '
+            'the WebView for "$url" was not opened.');
+      }
+      return;
+    }
+
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => InngageWebViewPage(url: url, title: getBaseUrl(url)),
+      ),
+    );
   }
 
   static String getBaseUrl(String url) {
