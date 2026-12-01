@@ -21,8 +21,6 @@ class InngageNotificationMessage {
     await _onMessageOpenedAppSub?.cancel();
 
     FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-    await requestPermissions();
-    await registerFCMToken();
 
     configureLocalNotifications();
 
@@ -33,6 +31,17 @@ class InngageNotificationMessage {
       );
     });
 
+    _onMessageOpenedAppSub =
+        FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      debugPrint('Mensagem recebida em onMessageOpenedApp: ${message.data}');
+      openNotification(message.data);
+      onNotificationClick(message.data);
+    });
+
+    // The click that launched the app is handled before the subscriber
+    // registration below: it only needs the appToken and navigatorKey set by
+    // InngageSDK.subscribe, and waiting for the registration round trip held
+    // the WebView back for seconds on a cold start.
     final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
     if (initialMessage != null) {
       InngageHandlersNotification.handleTerminatedNotification(
@@ -40,12 +49,8 @@ class InngageNotificationMessage {
           onNotificationClick: onNotificationClick);
     }
 
-    _onMessageOpenedAppSub =
-        FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      debugPrint('Mensagem recebida em onMessageOpenedApp: ${message.data}');
-      openNotification(message.data);
-      onNotificationClick(message.data);
-    });
+    await requestPermissions();
+    await registerFCMToken();
   }
 
   static Future<void> _firebaseMessagingBackgroundHandler(
