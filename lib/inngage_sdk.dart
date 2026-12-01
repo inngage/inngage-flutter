@@ -49,17 +49,16 @@ class InngageSDK extends ChangeNotifier {
       if (initFirebase) {
         defaultApp = await Firebase.initializeApp();
       }
-
-      if (requestGeoLocator) {
-        final result = await GeoLocal.handlePermission();
-        InngageProperties.latitude = result.latitude.toString();
-        InngageProperties.longitude = result.longitude.toString();
-      }
     } catch (error) {
       if (InngageProperties.getDebugMode()) {
-        debugPrint('Erro ao inicializar Firebase ou Geolocalização: $error');
+        debugPrint('Erro ao inicializar Firebase: $error');
       }
     }
+
+    // Not awaited: a GPS fix takes seconds, and waiting for it held back the
+    // notification that launched the app. The position rides the
+    // subscription when it is ready by then, or is recorded right after it.
+    if (requestGeoLocator) unawaited(_resolveLocation());
 
     // The push-based In-App flow (< 4.0.0) persisted payloads under these
     // keys; clear them so nothing stale survives an SDK upgrade.
@@ -79,6 +78,20 @@ class InngageSDK extends ChangeNotifier {
       inngageWebViewProperties: inngageWebViewProperties,
       firebaseListenCallback: firebaseListenCallback,
     );
+  }
+
+  static Future<void> _resolveLocation() async {
+    try {
+      final result = await GeoLocal.handlePermission();
+      await InngageProperties.inngageService.updateLocation(
+        latitude: result.latitude,
+        longitude: result.longitude,
+      );
+    } catch (error) {
+      if (InngageProperties.getDebugMode()) {
+        debugPrint('Erro ao obter a geolocalização: $error');
+      }
+    }
   }
 
   static Future<void> _configureProperties({
