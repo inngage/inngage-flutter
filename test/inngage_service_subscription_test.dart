@@ -135,6 +135,8 @@ void main() {
     InngageProperties.email = '';
     InngageProperties.phoneNumber = '';
     InngageProperties.customFields = {};
+    InngageProperties.latitude = '';
+    InngageProperties.longitude = '';
   });
 
   group('persistSubscriptionResponse', () {
@@ -370,6 +372,119 @@ void main() {
       expect(InngageProperties.identifier, 'maria@exemplo.com');
       expect(InngageProperties.email, '');
       expect(store.saves, 0);
+    });
+  });
+
+  group('location', () {
+    const subscribed = {
+      'registerSubscriberResponse': {'appId': 3, 'subscriberId': '671a'},
+    };
+
+    RegisterSubscriberRequest request({String? lat, String? long}) =>
+        RegisterSubscriberRequest(
+          appToken: 'token',
+          identifier: 'maria@exemplo.com',
+          registration: 'fcm-token',
+          lat: lat,
+          long: long,
+        );
+
+    test(
+        'a position known before the subscription rides it, with no '
+        'location call', () async {
+      subscriptionService.subscriptionResponse = subscribed;
+
+      await service
+          .submitSubscription(request(lat: '-23.5505', long: '-46.6333'));
+      await pumpEventQueue();
+
+      final sent = subscriptionService
+          .subscriptionRequests.single.registerSubscriberRequest!;
+      expect(sent.lat, '-23.5505');
+      expect(sent.long, '-46.6333');
+      expect(subscriptionService.locationRequests, isEmpty);
+    });
+
+    test('a position arriving before any subscription waits for it', () async {
+      await service.updateLocation(latitude: -23.5505, longitude: -46.6333);
+
+      expect(subscriptionService.locationRequests, isEmpty);
+      expect(InngageProperties.latitude, '-23.5505');
+      expect(InngageProperties.longitude, '-46.6333');
+    });
+
+    test(
+        'a position arriving after a successful subscription is recorded '
+        'right away', () async {
+      subscriptionService.subscriptionResponse = subscribed;
+      await service.submitSubscription(request());
+      await pumpEventQueue();
+      expect(subscriptionService.locationRequests, isEmpty);
+
+      await service.updateLocation(latitude: -23.5505, longitude: -46.6333);
+
+      final location = subscriptionService.locationRequests.single;
+      expect(location.toJson(), {
+        'app_token': 'token',
+        'identifier': 'maria@exemplo.com',
+        'registration': 'fcm-token',
+        'lat': -23.5505,
+        'long': -46.6333,
+      });
+    });
+
+    test(
+        'a position arriving while the subscription is in flight follows '
+        'once it succeeds', () async {
+      subscriptionService
+        ..subscriptionResponse = subscribed
+        ..subscriptionGate = Completer<void>();
+
+      final submitted = service.submitSubscription(request());
+      await pumpEventQueue();
+      await service.updateLocation(latitude: -23.5505, longitude: -46.6333);
+      // The subscriber may not exist yet: nothing is sent before the answer.
+      expect(subscriptionService.locationRequests, isEmpty);
+
+      subscriptionService.subscriptionGate!.complete();
+      await submitted;
+      await pumpEventQueue();
+
+      expect(subscriptionService.locationRequests.single.lat, -23.5505);
+    });
+
+    test('a failed subscription sends no position', () async {
+      subscriptionService
+        ..subscriptionResponse = null
+        ..subscriptionGate = Completer<void>();
+
+      final submitted = service.submitSubscription(request());
+      await pumpEventQueue();
+      await service.updateLocation(latitude: -23.5505, longitude: -46.6333);
+      subscriptionService.subscriptionGate!.complete();
+      await submitted;
+      await pumpEventQueue();
+      await service.updateLocation(latitude: -22.9068, longitude: -43.1729);
+
+      expect(subscriptionService.locationRequests, isEmpty);
+    });
+
+    test('the subscription does not wait for the location request', () async {
+      subscriptionService
+        ..subscriptionResponse = subscribed
+        ..subscriptionGate = Completer<void>()
+        ..locationGate = Completer<void>();
+
+      final submitted = service.submitSubscription(request());
+      await pumpEventQueue();
+      await service.updateLocation(latitude: -23.5505, longitude: -46.6333);
+      subscriptionService.subscriptionGate!.complete();
+
+      // Completes although the location request never answers.
+      await submitted;
+      expect(store.appId, 3);
+      await pumpEventQueue();
+      expect(subscriptionService.locationRequests, hasLength(1));
     });
   });
 }

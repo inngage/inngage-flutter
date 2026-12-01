@@ -1,4 +1,6 @@
 // domain/services/inngage_service.dart
+import 'dart:async';
+
 import 'package:devicelocale/devicelocale.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants.dart';
@@ -7,6 +9,7 @@ import '../data/model/inapp/inapp_message_v2.dart';
 import '../data/model/inapp/object_message_request.dart';
 import '../data/model/inngage/add_custom_field_request.dart';
 import '../data/model/inngage/event_request.dart';
+import '../data/model/inngage/location_request.dart';
 import '../data/model/inngage/subscription_request.dart';
 import '../data/model/inngage/subscription_response.dart';
 import '../../shared/inngage_properties.dart';
@@ -30,6 +33,10 @@ class InngageService {
     required this.inAppMessageService,
     this.inAppLocalStore = const InAppLocalStore(),
   });
+
+  /// Whether a subscription succeeded in this session, i.e. the subscriber
+  /// exists on the API and `/v4/subscription/location` can find it.
+  bool _subscribed = false;
 
   Future<void> registerSubscriber(String? registration) async {
     if (registration != null && registration.isNotEmpty) {
@@ -62,11 +69,60 @@ class InngageService {
       optIn: await InngageUtils.getPushOptIn(),
     );
 
+    await submitSubscription(request);
+  }
+
+  /// Sends [request] and persists the response. When the request went
+  /// without a position and one arrived while it was in flight (see
+  /// [updateLocation]), the position follows right after the subscription
+  /// succeeds, so the subscriber already exists when it is recorded.
+  @visibleForTesting
+  Future<void> submitSubscription(RegisterSubscriberRequest request) async {
+    final sentLocation = _hasValue(request.lat) && _hasValue(request.long);
+
     final response = await subscriptionService.subscription(
       SubscriptionRequest(registerSubscriberRequest: request),
     );
     await persistSubscriptionResponse(response);
+    if (response == null) return;
+
+    _subscribed = true;
+    // Not awaited, so callers of the subscription wait exactly as before.
+    if (!sentLocation) unawaited(_sendCurrentLocation());
   }
+
+  /// Stores the device position for the next subscription and, when a
+  /// subscription already succeeded in this session, records it right away
+  /// through `/v4/subscription/location` (which has no session side
+  /// effects). Before that, the position simply rides the next subscription.
+  /// Never throws: delivery failures are logged.
+  Future<void> updateLocation(
+      {required double latitude, required double longitude}) async {
+    InngageProperties.latitude = latitude.toString();
+    InngageProperties.longitude = longitude.toString();
+    if (_subscribed) await _sendCurrentLocation();
+  }
+
+  Future<void> _sendCurrentLocation() async {
+    final lat = double.tryParse(InngageProperties.latitude);
+    final long = double.tryParse(InngageProperties.longitude);
+    if (lat == null || long == null) return;
+    if (InngageProperties.appToken.isEmpty) return;
+
+    final registration = InngageProperties.registration;
+    final identifier = InngageProperties.identifier;
+    if (registration.isEmpty && identifier.isEmpty) return;
+
+    await subscriptionService.sendLocation(LocationRequest(
+      appToken: InngageProperties.appToken,
+      identifier: identifier.isEmpty ? null : identifier,
+      registration: registration.isEmpty ? null : registration,
+      lat: lat,
+      long: long,
+    ));
+  }
+
+  static bool _hasValue(String? value) => !isAbsentValue(value);
 
   /// Persists what the In-App `/objectMessage` flow needs from a subscription
   /// response — the `appId` plus the registration token, both kept across
