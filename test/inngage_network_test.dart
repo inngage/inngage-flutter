@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:inngage_plugin/data/api/inngage_network.dart';
 import 'package:inngage_plugin/data/model/inngage/add_custom_field_request.dart';
 import 'package:inngage_plugin/data/model/inngage/event_request.dart';
+import 'package:inngage_plugin/data/model/inngage/location_request.dart';
 import 'package:inngage_plugin/data/model/inngage/subscription_request.dart';
 import 'package:logger/logger.dart';
 
@@ -165,6 +166,81 @@ void main() {
       );
 
       expect(await _network(server).addCustomField(_addCustomField), isNull);
+    });
+  });
+
+  group('sendLocation', () {
+    const location = LocationRequest(
+      appToken: 'token',
+      identifier: 'maria@exemplo.com',
+      registration: 'fcm-token',
+      lat: -23.5505,
+      long: -46.6333,
+    );
+
+    test('POSTs the position to /v4/subscription/location', () async {
+      final server = _Server(
+        statusCode: 200,
+        body: '{"status":"1","message":"Location recorded for subscriber in '
+            'app [3]","appId":3,"recorded":true}',
+      );
+
+      final response = await _network(server).sendLocation(location);
+
+      final request = server.last;
+      expect(request.method, 'POST');
+      expect(request.url.toString(),
+          'https://api.inngage.com.br/v4/subscription/location');
+      expect(jsonDecode(request.body), {
+        'app_token': 'token',
+        'identifier': 'maria@exemplo.com',
+        'registration': 'fcm-token',
+        'lat': -23.5505,
+        'long': -46.6333,
+      });
+      expect(response?['recorded'], isTrue);
+    });
+
+    test('treats a skipped repeated position (recorded: false) as success',
+        () async {
+      final server = _Server(
+        statusCode: 200,
+        body: '{"status":"1","message":"Location unchanged, skipped (app '
+            '[3])","appId":3,"recorded":false}',
+      );
+
+      final response = await _network(server).sendLocation(location);
+
+      expect(response, isNotNull);
+      expect(response?['recorded'], isFalse);
+    });
+
+    test('returns null on 404 (subscriber not registered) without throwing',
+        () async {
+      final server = _Server(
+        statusCode: 404,
+        body: '{"status":"0","message":"Subscriber not found in app [3]"}',
+      );
+
+      expect(await _network(server).sendLocation(location), isNull);
+    });
+
+    test('omits an absent identifier or registration', () async {
+      final server = _Server();
+
+      await _network(server).sendLocation(const LocationRequest(
+        appToken: 'token',
+        registration: 'fcm-token',
+        lat: 0,
+        long: 0,
+      ));
+
+      expect(jsonDecode(server.last.body), {
+        'app_token': 'token',
+        'registration': 'fcm-token',
+        'lat': 0,
+        'long': 0,
+      });
     });
   });
 
