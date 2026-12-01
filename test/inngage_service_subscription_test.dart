@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inngage_plugin/data/local/inapp_local_store.dart';
 import 'package:inngage_plugin/data/model/inapp/object_message_request.dart';
 import 'package:inngage_plugin/data/model/inngage/add_custom_field_request.dart';
 import 'package:inngage_plugin/data/model/inngage/event_request.dart';
+import 'package:inngage_plugin/data/model/inngage/location_request.dart';
 import 'package:inngage_plugin/data/model/inngage/subscription_request.dart';
 import 'package:inngage_plugin/domain/inngage_service.dart';
 import 'package:inngage_plugin/domain/services/event_service.dart';
@@ -52,9 +55,31 @@ class _FakeSubscriptionService implements SubscriptionService {
   Map<String, dynamic>? addCustomFieldResponse;
   final List<AddCustomFieldRequest> addCustomFieldRequests = [];
 
+  Map<String, dynamic>? subscriptionResponse;
+  final List<SubscriptionRequest> subscriptionRequests = [];
+
+  /// When set, the subscription stays in flight until it completes.
+  Completer<void>? subscriptionGate;
+
+  final List<LocationRequest> locationRequests = [];
+
+  /// When set, the location request stays in flight until it completes.
+  Completer<void>? locationGate;
+
   @override
-  Future<Map<String, dynamic>?> subscription(SubscriptionRequest _) async =>
-      null;
+  Future<Map<String, dynamic>?> subscription(
+      SubscriptionRequest request) async {
+    subscriptionRequests.add(request);
+    await subscriptionGate?.future;
+    return subscriptionResponse;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> sendLocation(LocationRequest request) async {
+    locationRequests.add(request);
+    await locationGate?.future;
+    return {'status': '1', 'recorded': true};
+  }
 
   @override
   Future<Map<String, dynamic>?> addCustomField(

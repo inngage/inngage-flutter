@@ -7,6 +7,7 @@ import '../../core/constants.dart';
 import '../model/inapp/object_message_request.dart';
 import '../model/inngage/add_custom_field_request.dart';
 import '../model/inngage/event_request.dart';
+import '../model/inngage/location_request.dart';
 import '../model/inngage/notification_request.dart';
 import '../model/inngage/subscription_request.dart';
 import '../../domain/services/event_service.dart';
@@ -50,6 +51,9 @@ class InngageNetwork
   /// `POST /v4/subscription/addCustomField`.
   static const addCustomFieldEndpoint = 'v4/subscription/addCustomField';
 
+  /// `POST /v4/subscription/location`.
+  static const locationEndpoint = 'v4/subscription/location';
+
   @override
   Future<bool> sendEvent(Event event) async {
     return _postRequest('$version/events/newEvent/', eventToJson(event));
@@ -80,6 +84,13 @@ class InngageNetwork
       AddCustomFieldRequest request) async {
     return _postRequestForJson(
         addCustomFieldEndpoint, addCustomFieldRequestToJson(request));
+  }
+
+  /// Records the subscriber position with no session side effects.
+  @override
+  Future<Map<String, dynamic>?> sendLocation(LocationRequest request) async {
+    return _postRequestForJson(
+        locationEndpoint, locationRequestToJson(request));
   }
 
   /// In-App v2 endpoint; versioned as v4 by the contract, independently of
