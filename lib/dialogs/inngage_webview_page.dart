@@ -24,9 +24,11 @@ Future<NavigatorState?> waitForNavigator({
   return null;
 }
 
-/// Full-screen WebView opened by a push notification of type `inapp`. It is
-/// shown right away and keeps a loader over the page until it finishes
-/// loading.
+/// Full-screen WebView opened by a push notification of type `inapp`. The
+/// page (AppBar + loader) is shown right away; the native WebView is only
+/// created once the route transition ends, since creating the first WebView
+/// of the process (Chromium startup on Android) blocks the UI thread and
+/// would otherwise hold the page back after the click.
 class InngageWebViewPage extends StatefulWidget {
   const InngageWebViewPage({super.key, required this.url, this.title});
 
@@ -40,15 +42,34 @@ class InngageWebViewPage extends StatefulWidget {
 }
 
 class _InngageWebViewPageState extends State<InngageWebViewPage> {
-  late final WebViewController _controller;
+  WebViewController? _controller;
+  Animation<double>? _routeAnimation;
   int _progress = 0;
   bool _loading = true;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller != null || _routeAnimation != null) return;
+
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || animation.isCompleted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _createController());
+    } else {
+      _routeAnimation = animation..addStatusListener(_onRouteAnimationStatus);
+    }
+  }
+
+  void _onRouteAnimationStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
+    _createController();
+  }
+
+  void _createController() {
+    if (!mounted || _controller != null) return;
     final properties = InngageProperties.inngageWebViewProperties;
-    _controller = WebViewController()
+    final controller = WebViewController()
       ..setJavaScriptMode(properties.withJavascript
           ? JavaScriptMode.unrestricted
           : JavaScriptMode.disabled)
@@ -71,6 +92,7 @@ class _InngageWebViewPageState extends State<InngageWebViewPage> {
         ),
       )
       ..loadRequest(Uri.parse(widget.url));
+    setState(() => _controller = controller);
   }
 
   void _finishLoading() {
@@ -78,8 +100,14 @@ class _InngageWebViewPageState extends State<InngageWebViewPage> {
   }
 
   @override
+  void dispose() {
+    _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final properties = InngageProperties.inngageWebViewProperties;
+    final controller = _controller;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -89,12 +117,12 @@ class _InngageWebViewPageState extends State<InngageWebViewPage> {
       ),
       body: Stack(
         children: [
-          WebViewWidget(controller: _controller),
+          if (controller != null) WebViewWidget(controller: controller),
           if (_loading)
             Positioned.fill(
               child: InngageWebViewLoader(
                 progress: _progress,
-                properties: properties,
+                properties: InngageProperties.inngageWebViewProperties,
               ),
             ),
         ],
@@ -105,8 +133,8 @@ class _InngageWebViewPageState extends State<InngageWebViewPage> {
 
 /// Loader shown over the WebView while the page loads: the host's
 /// [InngageWebViewProperties.customLoading] when set, otherwise a thin
-/// progress bar at the top plus a centered spinner, both in
-/// [InngageWebViewProperties.loaderColor].
+/// progress bar under the AppBar in [InngageWebViewProperties.loaderColor].
+/// No spinner by default: pages usually show their own loading state.
 class InngageWebViewLoader extends StatelessWidget {
   const InngageWebViewLoader({
     super.key,
@@ -123,21 +151,15 @@ class InngageWebViewLoader extends StatelessWidget {
     final custom = properties.customLoading;
     if (custom != null) return Center(child: custom);
 
-    return Stack(
-      children: [
-        Align(
-          alignment: Alignment.topCenter,
-          child: LinearProgressIndicator(
-            // Indeterminate until the first progress report.
-            value: progress > 0 ? progress.clamp(0, 100) / 100 : null,
-            color: properties.loaderColor,
-            minHeight: 3,
-          ),
-        ),
-        Center(
-          child: CircularProgressIndicator(color: properties.loaderColor),
-        ),
-      ],
+    return Align(
+      alignment: Alignment.topCenter,
+      child: LinearProgressIndicator(
+        // Indeterminate until the first progress report (also while the
+        // WebView is still being created).
+        value: progress > 0 ? progress.clamp(0, 100) / 100 : null,
+        color: properties.loaderColor,
+        minHeight: 3,
+      ),
     );
   }
 }
