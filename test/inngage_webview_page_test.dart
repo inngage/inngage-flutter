@@ -72,18 +72,16 @@ void main() {
   });
 
   group('InngageWebViewLoader', () {
-    testWidgets('default loader: indeterminate bar and spinner before progress',
+    testWidgets('default loader: indeterminate bar before progress, no spinner',
         (tester) async {
       await tester.pumpWidget(
           _loader(0, InngageWebViewProperties(loaderColor: Colors.red)));
 
       final bar = tester.widget<LinearProgressIndicator>(
           find.byType(LinearProgressIndicator));
-      final spinner = tester.widget<CircularProgressIndicator>(
-          find.byType(CircularProgressIndicator));
       expect(bar.value, isNull);
       expect(bar.color, Colors.red);
-      expect(spinner.color, Colors.red);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
     testWidgets('default loader: bar follows the reported progress',
